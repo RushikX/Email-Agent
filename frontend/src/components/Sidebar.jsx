@@ -7,7 +7,6 @@ function Sidebar() {
 
   const navItems = [
     { path: '/', label: 'Inbox' },
-    { path: '/analytics', label: 'Analytics' },
     { path: '/prompts', label: 'Prompt Brain' },
     { path: '/agent', label: 'Agent Chat' },
     { path: '/drafts', label: 'Drafts' },

@@ -111,7 +111,7 @@ async def update_prompt(
         if not db:
             raise HTTPException(status_code=503, detail="Database not available")
         
-        update_data = {k: v for k, v in prompt_update.dict().items() if v is not None}
+        update_data = {k: v for k, v in prompt_update.model_dump().items() if v is not None}
         if not update_data:
             raise HTTPException(status_code=400, detail="No fields to update")
         

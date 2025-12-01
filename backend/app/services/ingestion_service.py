@@ -202,6 +202,28 @@ class IngestionService:
             logger.error(f"Error extracting action items: {str(e)}")
             return []
     
+    async def load_email_basic(self, email_data: Dict[str, Any]) -> Dict[str, Any]:
+        """Load email with basic fields only, without categorization or action items"""
+        try:
+            logger.info(f"Loading email (basic): {email_data.get('subject', 'No subject')}")
+            
+            # Extract basic fields only
+            extracted = self.extract_email_fields(email_data)
+            
+            # Combine all data without category or action items
+            processed_email = {
+                **extracted,
+                "category": None,  # No category during initial load
+                "action_items": [],  # No action items during initial load
+                "draft": None  # No draft initially
+            }
+            
+            logger.info(f"Successfully loaded email (basic): {extracted['subject']}")
+            return processed_email
+        except Exception as e:
+            logger.error(f"Error loading email {email_data.get('id', 'unknown')}: {str(e)}")
+            raise
+    
     async def process_email(self, email_data: Dict[str, Any], prompts: Dict[str, str]) -> Dict[str, Any]:
         """Process a single email: extract fields, categorize, extract action items"""
         try:
@@ -210,13 +232,10 @@ class IngestionService:
             # Extract basic fields
             extracted = self.extract_email_fields(email_data)
             
-            # Use hardcoded category from mock data if available, otherwise use LLM
-            if email_data.get('category'):
-                category = email_data.get('category')
-                logger.info(f"Using hardcoded category from mock data: {category}")
-            else:
-                # Fall back to LLM categorization if no category in mock data
-                category = await self.categorize_email(email_data, prompts['categorization'])
+            # Always use LLM categorization with prompts (ignore hardcoded categories from mock data)
+            # This ensures that updated prompts affect email categorization
+            category = await self.categorize_email(email_data, prompts['categorization'])
+            logger.info(f"Email categorized using LLM prompt: {category}")
             
             # Extract action items
             action_items = await self.extract_action_items(email_data, prompts['action_item'])
@@ -263,21 +282,30 @@ class IngestionService:
             # This prevents duplicates when loading mock inbox multiple times
             existing = self.db.table("emails").select("id").eq("sender", sender).eq("subject", subject).execute()
             
+            # Handle category - use None if not provided or empty
+            category = email_data.get("category")
+            if category is None or category == "":
+                category = None
+            
             if existing.data and len(existing.data) > 0:
                 # Email already exists, update it instead of creating duplicate
                 existing_id = existing.data[0]["id"]
                 logger.info(f"Email already exists (ID: {existing_id}), updating instead of creating duplicate")
                 
                 # Prepare update data (don't update the ID)
+                # Only update category if it's provided (not None)
                 update_data = {
                     "sender": sender,
                     "subject": subject,
                     "timestamp": timestamp_str,
                     "body": email_data["body"],
-                    "category": email_data.get("category", "other"),
                     "action_items": action_items,
                     "draft": email_data.get("draft")
                 }
+                
+                # Only include category in update if it's not None
+                if category is not None:
+                    update_data["category"] = category
                 
                 result = self.db.table("emails").update(update_data).eq("id", existing_id).execute()
                 
@@ -297,10 +325,13 @@ class IngestionService:
                     "subject": subject,
                     "timestamp": timestamp_str,
                     "body": email_data["body"],
-                    "category": email_data.get("category", "other"),
                     "action_items": action_items,
                     "draft": email_data.get("draft")
                 }
+                
+                # Only include category if it's not None
+                if category is not None:
+                    db_data["category"] = category
                 
                 logger.info(f"Inserting new email: {db_data['subject']}")
                 result = self.db.table("emails").insert(db_data).execute()
@@ -315,32 +346,26 @@ class IngestionService:
             raise
     
     async def ingest_mock_inbox(self) -> Dict[str, Any]:
-        """Main ingestion pipeline: load, process, and store all emails"""
+        """Main ingestion pipeline: load emails without categorization, store basic fields only"""
         try:
             if not self.db:
                 raise ValueError("Database not available")
-            if not self.llm:
-                raise ValueError("LLM not available")
             
-            logger.info("Starting inbox ingestion pipeline")
+            logger.info("Starting inbox ingestion pipeline (basic load without categorization)")
             
             # Load emails from mock inbox
             emails = await self.load_mock_inbox()
             logger.info(f"Loaded {len(emails)} emails from mock inbox")
             
-            # Get prompts
-            prompts = await self.get_prompts()
-            logger.info("Retrieved prompt templates")
-            
-            # Process each email
+            # Process each email (basic load only, no categorization)
             processed_count = 0
             failed_count = 0
             results = []
             
             for index, email_data in enumerate(emails):
                 try:
-                    # Process email
-                    processed_email = await self.process_email(email_data, prompts)
+                    # Load email with basic fields only (no categorization, no action items)
+                    processed_email = await self.load_email_basic(email_data)
                     
                     # Store in database
                     stored_email = await self.store_email(
@@ -355,26 +380,16 @@ class IngestionService:
                         "status": "success"
                     })
                     
-                    logger.info(f"Processed and stored email {processed_count}/{len(emails)}")
-                    
-                    # Add 4-second delay between emails to stay under 15 RPM limit (Gemini 2.5 Flash Lite)
-                    # Skip delay after the last email
-                    if index < len(emails) - 1:
-                        logger.info("Waiting 4 seconds before processing next email (rate limit: 15 RPM)")
-                        await asyncio.sleep(4)
+                    logger.info(f"Loaded and stored email {processed_count}/{len(emails)} (no categorization)")
                 except Exception as e:
                     failed_count += 1
-                    logger.error(f"Failed to process email {email_data.get('id', 'unknown')}: {str(e)}")
+                    logger.error(f"Failed to load email {email_data.get('id', 'unknown')}: {str(e)}")
                     results.append({
                         "id": email_data.get('id', 'unknown'),
                         "subject": email_data.get('subject', 'Unknown'),
                         "status": "failed",
                         "error": str(e)
                     })
-                    
-                    # Add delay even after failures to maintain rate limit
-                    if index < len(emails) - 1:
-                        await asyncio.sleep(4)
             
             summary = {
                 "total": len(emails),
@@ -383,7 +398,7 @@ class IngestionService:
                 "results": results
             }
             
-            logger.info(f"Ingestion complete: {processed_count} processed, {failed_count} failed")
+            logger.info(f"Ingestion complete: {processed_count} loaded, {failed_count} failed (no categorization performed)")
             return summary
         except Exception as e:
             logger.error(f"Error in ingestion pipeline: {str(e)}")

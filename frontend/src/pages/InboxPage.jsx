@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from 'react'
+import { useState, useMemo } from 'react'
 import { emailService } from '../services/emailService'
 import EmailList from '../components/EmailList'
 import Loader from '../components/Loader'
@@ -7,15 +7,12 @@ import BulkActions from '../components/BulkActions'
 import useStore from '../store/useStore'
 
 function InboxPage() {
-  const { emails, setEmails, loading, setLoading, setError } = useStore()
+  const { emails, setEmails, loading, setLoading, setError, setSuccess } = useStore()
   const [isLoading, setIsLoading] = useState(false)
+  const [isAnalyzing, setIsAnalyzing] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedEmails, setSelectedEmails] = useState(new Set())
   const [filters, setFilters] = useState({})
-
-  useEffect(() => {
-    loadEmails()
-  }, [])
 
   const loadEmails = async () => {
     try {
@@ -45,21 +42,33 @@ function InboxPage() {
     }
   }
 
-  // Get unique categories and priorities for filters
+  const handleAnalyzeAll = async () => {
+    if (emails.length === 0) {
+      setError('No emails to analyze. Please load emails first.')
+      return
+    }
+
+    try {
+      setIsAnalyzing(true)
+      setLoading(true)
+      const result = await emailService.analyzeAllEmails()
+      await loadEmails() // Reload emails to show updated categories
+      setSuccess(`Successfully analyzed ${result.analyzed || result.updated || emails.length} emails with updated categorization prompt`)
+    } catch (error) {
+      setError(error.response?.data?.detail || 'Failed to analyze emails')
+    } finally {
+      setIsAnalyzing(false)
+      setLoading(false)
+    }
+  }
+
+  // Get unique categories for filters
   const categories = useMemo(() => {
     const cats = new Set()
     emails.forEach(email => {
       if (email.category) cats.add(email.category)
     })
     return Array.from(cats)
-  }, [emails])
-
-  const priorities = useMemo(() => {
-    const prios = new Set()
-    emails.forEach(email => {
-      if (email.priority) prios.add(email.priority)
-    })
-    return Array.from(prios)
   }, [emails])
 
   // Filter emails based on search query and filters
@@ -81,10 +90,6 @@ function InboxPage() {
     // Apply filters
     if (filters.category) {
       filtered = filtered.filter(email => email.category === filters.category)
-    }
-
-    if (filters.priority) {
-      filtered = filtered.filter(email => email.priority === filters.priority)
     }
 
     if (filters.hasActionItems === 'yes') {
@@ -155,12 +160,20 @@ function InboxPage() {
             <SmartFilters
               onFilterChange={handleFilterChange}
               categories={categories}
-              priorities={priorities}
             />
+            {emails.length > 0 && (
+              <button
+                onClick={handleAnalyzeAll}
+                disabled={isAnalyzing || isLoading}
+                className="px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {isAnalyzing ? 'Analyzing...' : 'Analyze All Emails'}
+              </button>
+            )}
             <button
               onClick={handleLoadMock}
-              disabled={isLoading}
-              className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50"
+              disabled={isLoading || isAnalyzing}
+              className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isLoading ? 'Loading...' : 'Load Mock Inbox'}
             </button>

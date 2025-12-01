@@ -270,24 +270,100 @@ async def query_email(
         # Create agent service
         agent_service = AgentService(db=db, llm=llm)
         
-        # Handle special case: "show urgent emails" (no email_id needed)
+        # Handle special cases: inbox-wide queries (no email_id needed)
         query_lower = request.query.lower().strip()
-        if "show urgent" in query_lower or "list urgent" in query_lower or "urgent emails" in query_lower:
-            urgent_emails = await agent_service.get_urgent_emails()
-            response_text = f"Found {len(urgent_emails)} urgent email(s):\n\n"
-            for email in urgent_emails[:10]:  # Limit to 10
-                response_text += f"- {email.get('subject', 'No subject')} (from {email.get('sender', 'Unknown')})\n"
+        
+        # Check for category-based queries (show me all X emails)
+        category_keywords = {
+            "urgent": ["urgent", "high priority", "critical"],
+            "important": ["important"],
+            "spam": ["spam", "scam"],
+            "newsletter": ["newsletter", "subscription"],
+            "to-do": ["to-do", "todo", "action", "task"],
+            "other": ["other"]
+        }
+        
+        # Check if query is asking for emails by category
+        detected_category = None
+        for category, keywords in category_keywords.items():
+            for keyword in keywords:
+                if keyword in query_lower and any(phrase in query_lower for phrase in ["show", "list", "all", "find", "get", "display"]):
+                    detected_category = category
+                    break
+            if detected_category:
+                break
+        
+        if detected_category:
+            # Get emails by category
+            result = db.table("emails").select("*").order("timestamp", desc=True).execute()
+            all_emails = result.data or []
+            
+            # Filter by category
+            if detected_category == "urgent":
+                # For urgent, check both category and keywords
+                filtered_emails = []
+                for email in all_emails:
+                    email_category = email.get("category", "").lower()
+                    subject_lower = email.get("subject", "").lower()
+                    body_lower = email.get("body", "").lower()
+                    
+                    if email_category == "urgent" or any(kw in subject_lower or kw in body_lower for kw in ["urgent", "asap", "immediate", "critical"]):
+                        filtered_emails.append(email)
+            else:
+                # For other categories, filter by category field
+                filtered_emails = [e for e in all_emails if e.get("category", "").lower() == detected_category]
+            
+            if filtered_emails:
+                response_text = f"Found {len(filtered_emails)} {detected_category} email(s):\n\n"
+                for email in filtered_emails[:10]:  # Limit to 10
+                    sender = email.get('sender', 'Unknown')
+                    subject = email.get('subject', 'No subject')
+                    timestamp = email.get('timestamp', '')
+                    response_text += f"- **{subject}**\n  From: {sender}\n"
+                    if timestamp:
+                        response_text += f"  Date: {timestamp[:10]}\n"
+                    response_text += "\n"
+                
+                if len(filtered_emails) > 10:
+                    response_text += f"\n... and {len(filtered_emails) - 10} more."
+            else:
+                response_text = f"No {detected_category} emails found in your inbox."
             
             return AgentQueryResponse(
-                email_id=request.email_id if request.email_id else "all",
+                email_id="all",
                 query=request.query,
                 response=response_text,
-                operation_type="urgent"
+                operation_type="category_query"
             )
         
         # Process query for specific email
         if not request.email_id:
-            raise HTTPException(status_code=400, detail="email_id is required for this query")
+            # Try to handle general inbox queries
+            if any(phrase in query_lower for phrase in ["all emails", "inbox", "list emails", "show emails"]):
+                result = db.table("emails").select("*").order("timestamp", desc=True).limit(20).execute()
+                all_emails = result.data or []
+                
+                if all_emails:
+                    response_text = f"Found {len(all_emails)} email(s) in your inbox:\n\n"
+                    for email in all_emails[:10]:
+                        sender = email.get('sender', 'Unknown')
+                        subject = email.get('subject', 'No subject')
+                        category = email.get('category', 'uncategorized')
+                        response_text += f"- **{subject}** ({category})\n  From: {sender}\n\n"
+                    
+                    if len(all_emails) > 10:
+                        response_text += f"\n... and {len(all_emails) - 10} more."
+                else:
+                    response_text = "Your inbox is empty."
+                
+                return AgentQueryResponse(
+                    email_id="all",
+                    query=request.query,
+                    response=response_text,
+                    operation_type="inbox_query"
+                )
+            
+            raise HTTPException(status_code=400, detail="email_id is required for this query, or ask about all emails/categories")
         
         result = await agent_service.process_query(request.email_id, request.query)
         

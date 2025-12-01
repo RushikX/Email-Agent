@@ -1,10 +1,9 @@
 import { useState } from 'react'
 
-function SmartFilters({ onFilterChange, categories = [], priorities = [] }) {
+function SmartFilters({ onFilterChange, categories = [] }) {
   const [isOpen, setIsOpen] = useState(false)
   const [filters, setFilters] = useState({
     category: '',
-    priority: '',
     hasActionItems: '',
     hasDraft: '',
     dateRange: ''
@@ -19,7 +18,6 @@ function SmartFilters({ onFilterChange, categories = [], priorities = [] }) {
   const clearFilters = () => {
     const emptyFilters = {
       category: '',
-      priority: '',
       hasActionItems: '',
       hasDraft: '',
       dateRange: ''
@@ -85,27 +83,6 @@ function SmartFilters({ onFilterChange, categories = [], priorities = [] }) {
                   ))}
                 </select>
               </div>
-
-              {/* Priority Filter */}
-              {priorities.length > 0 && (
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Priority
-                  </label>
-                  <select
-                    value={filters.priority}
-                    onChange={(e) => handleFilterChange('priority', e.target.value)}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  >
-                    <option value="">All Priorities</option>
-                    {priorities.map((pri) => (
-                      <option key={pri} value={pri}>
-                        {pri.charAt(0).toUpperCase() + pri.slice(1)}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
 
               {/* Action Items Filter */}
               <div>

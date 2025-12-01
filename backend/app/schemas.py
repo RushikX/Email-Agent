@@ -137,7 +137,7 @@ class AgentGenerateDraftResponse(BaseModel):
     to: List[str]
 
 class AgentQueryRequest(BaseModel):
-    email_id: str
+    email_id: Optional[str] = None
     query: str
 
 class AgentQueryResponse(BaseModel):

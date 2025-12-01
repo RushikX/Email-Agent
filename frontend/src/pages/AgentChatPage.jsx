@@ -83,8 +83,20 @@ function AgentChatPage() {
   }
 
   const handleSendMessage = async (message) => {
-    if (!id) {
-      setError('Please select an email first')
+    // Check if this is an inbox-wide query (doesn't require email selection)
+    const messageLower = message.toLowerCase()
+    const isInboxQuery = !id && (
+      messageLower.includes('show') || 
+      messageLower.includes('list') || 
+      messageLower.includes('all') ||
+      messageLower.includes('find') ||
+      messageLower.includes('get') ||
+      messageLower.includes('display') ||
+      messageLower.includes('inbox')
+    )
+    
+    if (!id && !isInboxQuery) {
+      setError('Please select an email first, or ask about all emails (e.g., "Show me all urgent emails")')
       return
     }
 
@@ -94,7 +106,8 @@ function AgentChatPage() {
 
     try {
       setIsLoading(true)
-      const response = await agentService.query(id, message)
+      // Pass null as email_id for inbox-wide queries
+      const response = await agentService.query(id || null, message)
       
       // Ensure we have a valid response
       const responseText = response?.response || response?.message || 'No response received'
@@ -159,15 +172,36 @@ function AgentChatPage() {
     return colors[category?.toLowerCase()] || colors.important
   }
 
-  // Show email selection if no ID
+  // Show email selection if no ID, but also allow inbox-wide queries
   if (!id) {
     return (
       <div className="max-w-4xl mx-auto">
         <div className="mb-6">
           <h1 className="text-2xl font-bold text-gray-900 mb-2">Agent Chat</h1>
-          <p className="text-gray-600">
-            Select an email to start chatting with the AI agent about it
+          <p className="text-gray-600 mb-2">
+            Select an email to chat about it, or ask inbox-wide questions like "Show me all urgent emails"
           </p>
+          <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 mb-4">
+            <p className="text-sm text-blue-800">
+              <strong>Tip:</strong> You can ask questions about your entire inbox without selecting an email. 
+              Try: "Show me all urgent emails", "List all spam emails", or "Find all important emails"
+            </p>
+          </div>
+        </div>
+        
+        {/* Show chat interface for inbox-wide queries */}
+        <div className="mb-6 bg-white rounded-lg border p-4">
+          <ChatUI
+            messages={messages}
+            onSendMessage={handleSendMessage}
+            isLoading={isLoading}
+            onClearChat={handleClearChat}
+          />
+        </div>
+        
+        {/* Email selection */}
+        <div className="mb-4">
+          <h2 className="text-lg font-semibold text-gray-900 mb-3">Or select an email to chat about:</h2>
         </div>
 
         {isLoadingEmails ? (

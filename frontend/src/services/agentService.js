@@ -2,10 +2,14 @@ import api from './api'
 
 export const agentService = {
   async query(emailId, query) {
-    const response = await api.post('/agent/query', {
-      email_id: emailId,
+    const requestBody = {
       query: query,
-    })
+    }
+    // Only include email_id if it's provided (for inbox-wide queries, it can be null)
+    if (emailId) {
+      requestBody.email_id = emailId
+    }
+    const response = await api.post('/agent/query', requestBody)
     return response.data
   },
 

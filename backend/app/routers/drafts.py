@@ -260,7 +260,7 @@ async def update_draft(
 ):
     """Update an email draft"""
     try:
-        update_data = {k: v for k, v in draft_update.dict().items() if v is not None}
+        update_data = {k: v for k, v in draft_update.model_dump().items() if v is not None}
         if not update_data:
             raise HTTPException(status_code=400, detail="No fields to update")
         

@@ -19,23 +19,19 @@ class GeminiClient:
             raise ValueError("GEMINI_API_KEY environment variable is not set")
         
         genai.configure(api_key=api_key)
-        # Use latest Gemini 2.0/2.5 models
-        # Try in order: gemini-2.0-flash-exp (experimental), gemini-2.5-flash (stable), gemini-1.5-pro (fallback)
-        # Note: Model availability depends on your API key and region
+      
         model_names = [
-              # Latest experimental (try first)
-            'gemini-2.0-flash-lite',
-            'gemini-2.5-flash',      # Latest stable (fast)
-            'gemini-2.5-pro',        # Latest stable (capable)
-            'gemini-1.5-pro',        # Previous generation
-            'gemini-pro'             # Legacy fallback
+            'gemini-2.5-flash',     
+            'gemini-2.5-flash-lite',
+            'gemini-2.5-pro',       
+            'gemini-1.5-pro',       
+            'gemini-pro'            
         ]
         
         self.model = None
         self.model_name = None
         
-        # Try to create model with first available name
-        # The actual API call will happen on first use, so we just need to create the object
+        
         for model_name in model_names:
             try:
                 self.model = genai.GenerativeModel(model_name)

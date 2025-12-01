@@ -309,7 +309,7 @@ async def update_email(
         if not db:
             raise HTTPException(status_code=503, detail="Database not available")
         
-        update_data = {k: v for k, v in email_update.dict().items() if v is not None}
+        update_data = {k: v for k, v in email_update.model_dump().items() if v is not None}
         if not update_data:
             raise HTTPException(status_code=400, detail="No fields to update")
         
@@ -340,19 +340,21 @@ async def load_mock_inbox(
     db: Optional[Client] = Depends(get_db),
     llm: Optional[GeminiClient] = Depends(get_llm)
 ):
-    """Load and process emails from mock inbox
+    """Load emails from mock inbox without categorization
+    
+    Emails are loaded with basic fields only. Categories are assigned when
+    "Analyze All Emails" is clicked.
     
     Args:
         clear_existing: If True, delete all existing emails before loading (prevents duplicates)
     """
     try:
-        logger.info("Starting mock inbox ingestion")
+        logger.info("Starting mock inbox ingestion (basic load, no categorization)")
         
         if not db:
             raise HTTPException(status_code=503, detail="Database not available")
         
-        if not llm:
-            raise HTTPException(status_code=503, detail="LLM service not available")
+        # LLM is not required for basic load (categorization happens later via analyze_all)
         
         # Optionally clear existing emails to prevent duplicates
         if clear_existing:
@@ -366,15 +368,15 @@ async def load_mock_inbox(
                 logger.warning(f"Could not clear existing emails: {str(e)}")
                 # Continue anyway - duplicate detection will handle it
         
-        # Create ingestion service
+        # Create ingestion service (LLM not required for basic load)
         ingestion_service = IngestionService(db=db, llm=llm)
         
-        # Run ingestion pipeline
+        # Run ingestion pipeline (basic load only, no categorization)
         result = await ingestion_service.ingest_mock_inbox()
         
-        logger.info(f"Ingestion complete: {result['processed']} processed, {result['failed']} failed")
+        logger.info(f"Ingestion complete: {result['processed']} loaded, {result['failed']} failed (no categorization)")
         return {
-            "message": "Mock inbox ingestion completed",
+            "message": "Mock inbox loaded successfully. Use 'Analyze All Emails' to categorize emails.",
             "summary": result
         }
     except HTTPException:
@@ -489,12 +491,22 @@ async def analyze_all_emails(
                     else:
                         final_category = "important"
                 
-                # Update category if it changed
-                current_category = email_data.get("category", "").lower()
+                # Update category (always update, even if it was None/null before)
+                current_category = email_data.get("category")
+                if current_category is None:
+                    current_category = ""
+                current_category = current_category.lower()
+                
                 if current_category != final_category.lower():
                     db.table("emails").update({"category": final_category}).eq("id", email_id).execute()
                     updated_count += 1
-                    logger.info(f"Updated email {email_id}: {current_category} -> {final_category}")
+                    logger.info(f"Updated email {email_id}: {current_category or 'None'} -> {final_category}")
+                else:
+                    # Even if category matches, ensure it's set (in case it was None before)
+                    if current_category == "":
+                        db.table("emails").update({"category": final_category}).eq("id", email_id).execute()
+                        updated_count += 1
+                        logger.info(f"Set category for email {email_id}: {final_category}")
                 
                 # Count categories
                 category_counts[final_category] = category_counts.get(final_category, 0) + 1

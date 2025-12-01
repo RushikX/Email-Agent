@@ -1,37 +1,6 @@
 import { Link } from 'react-router-dom'
-import { useState, useEffect } from 'react'
-import { emailService } from '../services/emailService'
 
 function EmailCard({ email, selectMode = false, isSelected = false, onToggleSelect }) {
-  const [priorityScore, setPriorityScore] = useState(null)
-  const [loadingScore, setLoadingScore] = useState(false)
-
-  useEffect(() => {
-    // Load priority score on mount
-    loadPriorityScore()
-  }, [email.id])
-
-  const loadPriorityScore = async () => {
-    try {
-      setLoadingScore(true)
-      const score = await emailService.getPriorityScore(email.id)
-      setPriorityScore(score)
-    } catch (error) {
-      // Silently fail - priority score is optional
-    } finally {
-      setLoadingScore(false)
-    }
-  }
-
-  const getPriorityColor = (level) => {
-    const colors = {
-      urgent: 'bg-red-100 text-red-800',
-      high: 'bg-orange-100 text-orange-800',
-      medium: 'bg-yellow-100 text-yellow-800',
-      low: 'bg-green-100 text-green-800'
-    }
-    return colors[level] || colors.medium
-  }
   const formatDate = (dateString) => {
     const date = new Date(dateString)
     return date.toLocaleDateString('en-US', {
@@ -80,11 +49,6 @@ function EmailCard({ email, selectMode = false, isSelected = false, onToggleSele
                 {email.category}
               </span>
             )}
-              {priorityScore && (
-                <span className={`px-2 py-1 text-xs font-medium rounded ${getPriorityColor(priorityScore.priority_level)}`}>
-                  {priorityScore.priority_level} ({Math.round(priorityScore.priority_score)})
-                </span>
-              )}
           </div>
           <p className="text-sm text-gray-600 mb-2">{email.sender}</p>
         </div>
